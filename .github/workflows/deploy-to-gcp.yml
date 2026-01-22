@@ -1,0 +1,449 @@
+name: Deploy to GCP
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to deploy to'
+        required: true
+        default: 'dev'
+        type: choice
+        options:
+          - dev
+          - staging
+          - prod
+
+env:
+  PROJECT_ID: order-analytics-platform
+  REGION: asia-south1
+  TF_VERSION: 1.5.7
+  PYTHON_VERSION: 3.11
+  NODE_VERSION: 18
+
+jobs:
+  terraform-plan:
+    name: Terraform Plan
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          token_format: 'access_token'
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          version: 'latest'
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Terraform Format Check
+        working-directory: terraform
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init
+        working-directory: terraform
+        run: |
+          terraform init \
+            -backend-config="bucket=${PROJECT_ID}-terraform-state" \
+            -backend-config="prefix=terraform/state/${{ github.event.inputs.environment || 'dev' }}"
+
+      - name: Terraform Validate
+        working-directory: terraform
+        run: terraform validate
+
+      - name: Terraform Plan
+        working-directory: terraform
+        run: |
+          terraform plan \
+            -var-file=environments/${{ github.event.inputs.environment || 'dev' }}/terraform.tfvars \
+            -out=tfplan
+
+      - name: Upload Terraform Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ github.event.inputs.environment || 'dev' }}
+          path: terraform/tfplan
+          retention-days: 5
+
+      - name: Comment PR with Plan
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const output = `#### Terraform Plan 📖
+            
+            Environment: \`${{ github.event.inputs.environment || 'dev' }}\`
+            
+            <details><summary>Show Plan</summary>
+            
+            \`\`\`
+            ${{ steps.plan.outputs.stdout }}
+            \`\`\`
+            
+            </details>
+            
+            *Pusher: @${{ github.actor }}, Action: \`${{ github.event_name }}\`*`;
+            
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: output
+            })
+
+  terraform-apply:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+    needs: terraform-plan
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          token_format: 'access_token'
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          version: 'latest'
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Download Terraform Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ github.event.inputs.environment || 'dev' }}
+          path: terraform
+
+      - name: Terraform Init
+        working-directory: terraform
+        run: |
+          terraform init \
+            -backend-config="bucket=${PROJECT_ID}-terraform-state" \
+            -backend-config="prefix=terraform/state/${{ github.event.inputs.environment || 'dev' }}"
+
+      - name: Terraform Apply
+        working-directory: terraform
+        run: terraform apply -auto-approve tfplan
+
+  deploy-kubernetes:
+    name: Deploy Kubernetes Resources
+    runs-on: ubuntu-latest
+    needs: terraform-apply
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Get GKE Credentials
+        run: |
+          gcloud container clusters get-credentials \
+            order-analytics-${{ github.event.inputs.environment || 'dev' }} \
+            --region=${{ env.REGION }} \
+            --project=${{ env.PROJECT_ID }}
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl apply -k kubernetes/overlays/${{ github.event.inputs.environment || 'dev' }}
+
+      - name: Wait for Rollout
+        run: |
+          kubectl rollout status deployment/order-service -n order-system --timeout=5m
+          kubectl rollout status deployment/api-gateway -n order-system --timeout=5m
+          kubectl rollout status deployment/bigquery-sink -n order-system --timeout=5m
+
+      - name: Verify Deployment
+        run: |
+          kubectl get pods -n order-system
+          kubectl get services -n order-system
+
+  deploy-dbt:
+    name: Deploy dbt Models
+    runs-on: ubuntu-latest
+    needs: terraform-apply
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Install dbt
+        run: |
+          pip install dbt-bigquery>=1.7.0 dbt-core>=1.7.0
+
+      - name: Setup dbt profiles
+        working-directory: dbt
+        run: |
+          mkdir -p ~/.dbt
+          cat > ~/.dbt/profiles.yml <<EOF
+          order_analytics:
+            target: ${{ github.event.inputs.environment || 'dev' }}
+            outputs:
+              dev:
+                type: bigquery
+                method: oauth
+                project: ${PROJECT_ID}
+                dataset: staging_dev
+                threads: 4
+                timeout_seconds: 300
+                location: ${REGION}
+                priority: interactive
+              staging:
+                type: bigquery
+                method: oauth
+                project: ${PROJECT_ID}
+                dataset: staging_staging
+                threads: 8
+                timeout_seconds: 300
+                location: ${REGION}
+                priority: interactive
+              prod:
+                type: bigquery
+                method: oauth
+                project: ${PROJECT_ID}
+                dataset: staging_prod
+                threads: 16
+                timeout_seconds: 600
+                location: ${REGION}
+                priority: batch
+          EOF
+
+      - name: dbt Debug
+        working-directory: dbt
+        run: dbt debug --profiles-dir ~/.dbt
+
+      - name: dbt Deps
+        working-directory: dbt
+        run: dbt deps
+
+      - name: dbt Run
+        working-directory: dbt
+        run: |
+          dbt run \
+            --profiles-dir ~/.dbt \
+            --target ${{ github.event.inputs.environment || 'dev' }} \
+            --select tag:staging+ \
+            --full-refresh
+
+      - name: dbt Test
+        working-directory: dbt
+        run: |
+          dbt test \
+            --profiles-dir ~/.dbt \
+            --target ${{ github.event.inputs.environment || 'dev' }}
+
+      - name: Upload dbt Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-artifacts-${{ github.event.inputs.environment || 'dev' }}
+          path: |
+            dbt/target/manifest.json
+            dbt/target/run_results.json
+            dbt/target/catalog.json
+          retention-days: 30
+
+  deploy-airflow:
+    name: Deploy Airflow DAGs
+    runs-on: ubuntu-latest
+    needs: [terraform-apply, deploy-dbt]
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Deploy DAGs to Cloud Composer
+        run: |
+          COMPOSER_ENV="order-pipeline-${{ github.event.inputs.environment || 'dev' }}"
+          COMPOSER_BUCKET=$(gcloud composer environments describe ${COMPOSER_ENV} \
+            --location=${REGION} \
+            --format="get(config.dagGcsPrefix)")
+          
+          gsutil -m rsync -r -d airflow/dags ${COMPOSER_BUCKET}/
+          gsutil -m rsync -r -d airflow/plugins ${COMPOSER_BUCKET}/../plugins/
+
+      - name: Verify DAGs
+        run: |
+          gcloud composer environments run order-pipeline-${{ github.event.inputs.environment || 'dev' }} \
+            --location ${REGION} \
+            dags list
+
+  build-and-push-images:
+    name: Build and Push Docker Images
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        service: [order-service, api-gateway, bigquery-sink]
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Setup Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Docker for GCR
+        run: gcloud auth configure-docker gcr.io
+
+      - name: Build Docker Image
+        run: |
+          docker build \
+            -t gcr.io/${{ env.PROJECT_ID }}/${{ matrix.service }}:${{ github.sha }} \
+            -t gcr.io/${{ env.PROJECT_ID }}/${{ matrix.service }}:latest \
+            -f services/${{ matrix.service }}/Dockerfile \
+            services/${{ matrix.service }}
+
+      - name: Push Docker Image
+        run: |
+          docker push gcr.io/${{ env.PROJECT_ID }}/${{ matrix.service }}:${{ github.sha }}
+          docker push gcr.io/${{ env.PROJECT_ID }}/${{ matrix.service }}:latest
+
+  deploy-ui:
+    name: Deploy React UI
+    runs-on: ubuntu-latest
+    needs: terraform-apply
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    environment: ${{ github.event.inputs.environment || 'dev' }}
+    permissions:
+      contents: read
+      id-token: write
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Install Dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: Build React App
+        working-directory: ui
+        env:
+          REACT_APP_API_BASE_URL: ${{ secrets.API_BASE_URL }}
+          REACT_APP_ENVIRONMENT: ${{ github.event.inputs.environment || 'dev' }}
+        run: npm run build
+
+      - name: Deploy to GCS
+        run: |
+          gsutil -m rsync -r -d ui/build gs://${{ env.PROJECT_ID }}-ui-${{ github.event.inputs.environment || 'dev' }}/
+
+      - name: Set Cache Control
+        run: |
+          gsutil -m setmeta -h "Cache-Control:public, max-age=3600" \
+            gs://${{ env.PROJECT_ID }}-ui-${{ github.event.inputs.environment || 'dev' }}/**/*.html
+          gsutil -m setmeta -h "Cache-Control:public, max-age=31536000" \
+            gs://${{ env.PROJECT_ID }}-ui-${{ github.event.inputs.environment || 'dev' }}/static/**/*
+
+  notify:
+    name: Send Deployment Notification
+    runs-on: ubuntu-latest
+    needs: [deploy-kubernetes, deploy-dbt, deploy-airflow, deploy-ui]
+    if: always() && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    
+    steps:
+      - name: Deployment Status
+        run: |
+          echo "Deployment completed for environment: ${{ github.event.inputs.environment || 'dev' }}"
+          echo "Commit: ${{ github.sha }}"
+          echo "Actor: ${{ github.actor }}"

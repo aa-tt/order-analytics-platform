@@ -1,0 +1,208 @@
+spring:
+  application:
+    name: api-gateway
+  
+  # Redis for rate limiting
+  data:
+    redis:
+      host: ${REDIS_HOST:redis-service}
+      port: ${REDIS_PORT:6379}
+      timeout: 2000ms
+  
+  # Gateway configuration
+  cloud:
+    gateway:
+      # Global filters
+      default-filters:
+      - name: Retry
+        args:
+          retries: 3
+          statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+          methods: GET,POST
+          backoff:
+            firstBackoff: 50ms
+            maxBackoff: 500ms
+            factor: 2
+            basedOnPreviousValue: false
+      
+      # Route definitions
+      routes:
+      # Order Service routes
+      - id: order-service
+        uri: http://${ORDER_SERVICE_HOST:order-service}:${ORDER_SERVICE_PORT:8081}
+        predicates:
+        - Path=/api/v1/orders/**
+        filters:
+        - name: CircuitBreaker
+          args:
+            name: orderServiceCircuitBreaker
+            fallbackUri: forward:/fallback/order-service
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 50
+            redis-rate-limiter.burstCapacity: 100
+            key-resolver: "#{@userKeyResolver}"
+        - name: Retry
+          args:
+            retries: 2
+            statuses: BAD_GATEWAY
+      
+      # Payment Service routes
+      - id: payment-service
+        uri: http://${PAYMENT_SERVICE_HOST:payment-service}:${PAYMENT_SERVICE_PORT:8082}
+        predicates:
+        - Path=/api/v1/payments/**
+        filters:
+        - name: CircuitBreaker
+          args:
+            name: paymentServiceCircuitBreaker
+            fallbackUri: forward:/fallback/payment-service
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 30
+            redis-rate-limiter.burstCapacity: 60
+            key-resolver: "#{@customerKeyResolver}"
+      
+      # Inventory Service routes
+      - id: inventory-service
+        uri: http://${INVENTORY_SERVICE_HOST:inventory-service}:${INVENTORY_SERVICE_PORT:8083}
+        predicates:
+        - Path=/api/v1/inventory/**
+        filters:
+        - name: CircuitBreaker
+          args:
+            name: inventoryServiceCircuitBreaker
+            fallbackUri: forward:/fallback/inventory-service
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 100
+            redis-rate-limiter.burstCapacity: 200
+            key-resolver: "#{@userKeyResolver}"
+      
+      # Shipping Service routes
+      - id: shipping-service
+        uri: http://${SHIPPING_SERVICE_HOST:shipping-service}:${SHIPPING_SERVICE_PORT:8084}
+        predicates:
+        - Path=/api/v1/shipping/**
+        filters:
+        - name: CircuitBreaker
+          args:
+            name: shippingServiceCircuitBreaker
+            fallbackUri: forward:/fallback/shipping-service
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 50
+            redis-rate-limiter.burstCapacity: 100
+            key-resolver: "#{@userKeyResolver}"
+      
+      # Analytics API routes
+      - id: analytics-api
+        uri: http://${ANALYTICS_API_HOST:analytics-api}:${ANALYTICS_API_PORT:8086}
+        predicates:
+        - Path=/api/v1/analytics/**,/api/v1/data-quality/**
+        filters:
+        - name: CircuitBreaker
+          args:
+            name: analyticsApiCircuitBreaker
+            fallbackUri: forward:/fallback/default
+        - name: RequestRateLimiter
+          args:
+            redis-rate-limiter.replenishRate: 100
+            redis-rate-limiter.burstCapacity: 200
+            key-resolver: "#{@userKeyResolver}"
+        - name: Retry
+          args:
+            retries: 2
+            statuses: BAD_GATEWAY
+      
+      # Health check routes (no rate limiting)
+      - id: health-check
+        uri: http://${ORDER_SERVICE_HOST:order-service}:${ORDER_SERVICE_PORT:8081}
+        predicates:
+        - Path=/actuator/health/**
+        filters:
+        - RewritePath=/actuator/health/(?<segment>.*), /actuator/health/$\{segment}
+
+# Server configuration
+server:
+  port: ${PORT:8080}
+
+# Resilience4j Circuit Breaker
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        recordExceptions:
+        - org.springframework.web.client.HttpServerErrorException
+        - java.io.IOException
+        - java.util.concurrent.TimeoutException
+    instances:
+      orderServiceCircuitBreaker:
+        baseConfig: default
+      paymentServiceCircuitBreaker:
+        baseConfig: default
+        failureRateThreshold: 60
+      inventoryServiceCircuitBreaker:
+        baseConfig: default
+      shippingServiceCircuitBreaker:
+        baseConfig: default
+  
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 5s
+
+# Actuator endpoints
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus,info,gateway
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+    gateway:
+      enabled: true
+  health:
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+    tags:
+      application: ${spring.application.name}
+      environment: ${ENVIRONMENT:dev}
+
+# Distributed tracing
+management.tracing:
+  sampling:
+    probability: 1.0
+  baggage:
+    correlation:
+      enabled: true
+      fields:
+        - correlationId
+        - customerId
+
+# Logging
+logging:
+  level:
+    root: INFO
+    com.orderanalytics.gateway: DEBUG
+    org.springframework.cloud.gateway: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"

@@ -1,0 +1,95 @@
+spring:
+  application:
+    name: order-service
+  
+  # R2DBC for reactive database access
+  r2dbc:
+    url: r2dbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:orders}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:CHANGE_ME_IN_PRODUCTION}
+    pool:
+      initial-size: 5
+      max-size: 20
+      max-idle-time: 30m
+      validation-query: SELECT 1
+  
+  # Cloud SQL Proxy connection
+  cloud:
+    gcp:
+      project-id: ${GCP_PROJECT_ID:order-analytics-platform}
+      pubsub:
+        enabled: true
+
+# GCP Pub/Sub configuration
+gcp:
+  pubsub:
+    topic:
+      order-events: ${ORDER_EVENTS_TOPIC:order-events}
+    project-id: ${GCP_PROJECT_ID:order-analytics-platform}
+
+# Server configuration
+server:
+  port: ${PORT:8081}
+
+# Resilience4j Circuit Breaker
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 10
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+    instances:
+      orderService:
+        baseConfig: default
+
+# Actuator endpoints for observability
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus,info
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    livenessState:
+      enabled: true
+    readinessState:
+      enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+    tags:
+      application: ${spring.application.name}
+      environment: ${ENVIRONMENT:dev}
+
+# Distributed tracing
+management.tracing:
+  sampling:
+    probability: 1.0
+  baggage:
+    correlation:
+      enabled: true
+      fields:
+        - correlationId
+        - customerId
+
+# Logging configuration
+logging:
+  level:
+    root: INFO
+    com.orderanalytics.order: DEBUG
+    org.springframework.r2dbc: DEBUG
+    io.r2dbc.postgresql: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-}]"

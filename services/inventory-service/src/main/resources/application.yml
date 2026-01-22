@@ -1,0 +1,39 @@
+spring:
+  application:
+    name: inventory-service
+  
+  r2dbc:
+    url: r2dbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:orders}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+    pool:
+      initial-size: 10
+      max-size: 20
+  
+  cloud:
+    gcp:
+      project-id: ${GCP_PROJECT_ID:order-analytics-platform}
+      pubsub:
+        enabled: true
+
+server:
+  port: 8083
+
+gcp:
+  pubsub:
+    topic:
+      order-events: order-events
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+
+logging:
+  level:
+    com.orderanalytics.inventory: DEBUG

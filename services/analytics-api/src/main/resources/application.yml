@@ -1,0 +1,46 @@
+spring:
+  application:
+    name: analytics-api
+  
+server:
+  port: 8086
+
+# GCP Configuration
+gcp:
+  project-id: ${GCP_PROJECT_ID:your-gcp-project-id}
+
+# BigQuery Configuration
+bigquery:
+  dataset: ${BIGQUERY_DATASET:order_analytics}
+
+# Management endpoints
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus,info,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: ${spring.application.name}
+      environment: ${ENVIRONMENT:dev}
+  tracing:
+    sampling:
+      probability: 1.0
+    propagation:
+      type: b3
+
+# Logging
+logging:
+  level:
+    com.orderanalytics.analytics: INFO
+    com.google.cloud: WARN
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
