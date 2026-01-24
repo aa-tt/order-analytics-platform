@@ -23,12 +23,12 @@ export default function Analytics() {
 
   const { data: revenueByCountry } = useQuery({
     queryKey: ['revenue-by-country'],
-    queryFn: dataService.getRevenueByCountry,
+    queryFn: () => dataService.getRevenueByCountry(),
   })
 
   const { data: dataQuality } = useQuery({
     queryKey: ['data-quality'],
-    queryFn: dataService.getDataQualityMetrics,
+    queryFn: () => dataService.getDataQualityMetrics(),
   })
 
   return (

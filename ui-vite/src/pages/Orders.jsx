@@ -27,13 +27,18 @@ const statusColors = {
 
 export default function Orders() {
   const [open, setOpen] = useState(false)
-  const [orderItems, setOrderItems] = useState([{ productId: '', quantity: 1, price: 0 }])
   const [customerId, setCustomerId] = useState('')
+  const [customerEmail, setCustomerEmail] = useState('')
+  const [productId, setProductId] = useState('')
+  const [productName, setProductName] = useState('')
+  const [quantity, setQuantity] = useState(1)
+  const [unitPrice, setUnitPrice] = useState(0)
+  const [shippingAddress, setShippingAddress] = useState('')
   const queryClient = useQueryClient()
 
   const { data: orders, isLoading } = useQuery({
     queryKey: ['orders'],
-    queryFn: dataService.getOrders,
+    queryFn: () => dataService.getOrders(),
   })
 
   const createOrderMutation = useMutation({
@@ -47,30 +52,39 @@ export default function Orders() {
 
   const resetForm = () => {
     setCustomerId('')
-    setOrderItems([{ productId: '', quantity: 1, price: 0 }])
+    setCustomerEmail('')
+    setProductId('')
+    setProductName('')
+    setQuantity(1)
+    setUnitPrice(0)
+    setShippingAddress('')
   }
 
-  const addItem = () => {
-    setOrderItems([...orderItems, { productId: '', quantity: 1, price: 0 }])
-  }
-
-  const removeItem = (index) => {
-    setOrderItems(orderItems.filter((_, i) => i !== index))
-  }
-
-  const updateItem = (index, field, value) => {
-    const newItems = [...orderItems]
-    newItems[index][field] = field === 'productId' ? value : Number(value)
-    setOrderItems(newItems)
+  const loadRandomData = () => {
+    const randomCustomerId = `CUST-${Math.floor(Math.random() * 10000).toString().padStart(5, '0')}`
+    const randomEmail = `customer${Math.floor(Math.random() * 1000)}@example.com`
+    const productCategories = ['Laptop', 'Phone', 'Tablet', 'Monitor', 'Keyboard', 'Mouse', 'Headset']
+    const productIds = ['PROD-001', 'PROD-002', 'PROD-003', 'PROD-004', 'PROD-005']
+    
+    setCustomerId(randomCustomerId)
+    setCustomerEmail(randomEmail)
+    setProductId(productIds[Math.floor(Math.random() * productIds.length)])
+    setProductName(productCategories[Math.floor(Math.random() * productCategories.length)])
+    setQuantity(Math.floor(Math.random() * 5) + 1)
+    setUnitPrice(Math.floor(Math.random() * 50000) / 100)
+    setShippingAddress(`${Math.floor(Math.random() * 999) + 1} Main St, City, ${Math.floor(Math.random() * 90000) + 10000}`)
   }
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    const totalAmount = orderItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
     createOrderMutation.mutate({
       customerId,
-      items: orderItems,
-      totalAmount,
+      customerEmail,
+      productId,
+      productName,
+      quantity,
+      unitPrice,
+      shippingAddress,
     })
   }
 
@@ -114,56 +128,78 @@ export default function Orders() {
                 </div>
 
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label>Order Items</Label>
-                    <Button type="button" variant="outline" size="sm" onClick={addItem}>
-                      <Plus className="h-4 w-4" />
-                    </Button>
+                  <Label htmlFor="customerEmail">Customer Email</Label>
+                  <Input
+                    id="customerEmail"
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="productId">Product ID</Label>
+                  <Input
+                    id="productId"
+                    value={productId}
+                    onChange={(e) => setProductId(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="productName">Product Name</Label>
+                  <Input
+                    id="productName"
+                    value={productName}
+                    onChange={(e) => setProductName(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="quantity">Quantity</Label>
+                    <Input
+                      id="quantity"
+                      type="number"
+                      min="1"
+                      value={quantity}
+                      onChange={(e) => setQuantity(Number(e.target.value))}
+                      required
+                    />
                   </div>
-                  {orderItems.map((item, index) => (
-                    <div key={index} className="flex gap-2">
-                      <Input
-                        placeholder="Product ID"
-                        value={item.productId}
-                        onChange={(e) => updateItem(index, 'productId', e.target.value)}
-                        required
-                      />
-                      <Input
-                        type="number"
-                        placeholder="Qty"
-                        value={item.quantity}
-                        onChange={(e) => updateItem(index, 'quantity', e.target.value)}
-                        className="w-24"
-                        required
-                      />
-                      <Input
-                        type="number"
-                        step="0.01"
-                        placeholder="Price"
-                        value={item.price}
-                        onChange={(e) => updateItem(index, 'price', e.target.value)}
-                        className="w-32"
-                        required
-                      />
-                      {orderItems.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => removeItem(index)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      )}
-                    </div>
-                  ))}
+
+                  <div className="space-y-2">
+                    <Label htmlFor="unitPrice">Unit Price</Label>
+                    <Input
+                      id="unitPrice"
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      value={unitPrice}
+                      onChange={(e) => setUnitPrice(Number(e.target.value))}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="shippingAddress">Shipping Address</Label>
+                  <Input
+                    id="shippingAddress"
+                    value={shippingAddress}
+                    onChange={(e) => setShippingAddress(e.target.value)}
+                    required
+                  />
                 </div>
 
                 <div className="rounded-lg bg-muted p-3">
                   <div className="flex justify-between text-sm">
                     <span>Total Amount:</span>
                     <span className="font-semibold">
-                      ${orderItems.reduce((sum, item) => sum + item.price * item.quantity, 0).toFixed(2)}
+                      ${(unitPrice * quantity).toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -172,6 +208,9 @@ export default function Orders() {
               <DialogFooter>
                 <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                   Cancel
+                </Button>
+                <Button type="button" variant="secondary" onClick={loadRandomData}>
+                  Load Random Data
                 </Button>
                 <Button type="submit" disabled={createOrderMutation.isPending}>
                   {createOrderMutation.isPending ? 'Creating...' : 'Create Order'}
@@ -199,21 +238,30 @@ export default function Orders() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {orders?.map((order) => (
-                <TableRow key={order.order_id}>
-                  <TableCell className="font-medium">{order.order_id}</TableCell>
-                  <TableCell>{order.customer_id}</TableCell>
-                  <TableCell>
-                    {new Date(order.order_timestamp).toLocaleDateString()}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={statusColors[order.status] || 'secondary'}>
-                      {order.status}
-                    </Badge>
-                  </TableCell>
-                  <TableCell>${order.total_amount?.toFixed(2) || '0.00'}</TableCell>
-                </TableRow>
-              ))}
+              {orders?.map((order) => {
+                // Parse Java LocalDateTime array [year, month, day, hour, minute, second, nano]
+                const parseJavaDate = (dateArray) => {
+                  if (!dateArray || !Array.isArray(dateArray)) return new Date();
+                  const [year, month, day, hour = 0, minute = 0, second = 0] = dateArray;
+                  return new Date(year, month - 1, day, hour, minute, second);
+                };
+                
+                return (
+                  <TableRow key={order.orderId}>
+                    <TableCell className="font-medium">{order.orderId}</TableCell>
+                    <TableCell>{order.customerId}</TableCell>
+                    <TableCell>
+                      {parseJavaDate(order.createdAt).toLocaleDateString()}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={statusColors[order.status] || 'secondary'}>
+                        {order.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>${order.totalAmount?.toFixed(2) || '0.00'}</TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         </CardContent>

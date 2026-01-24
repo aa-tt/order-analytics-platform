@@ -4,7 +4,7 @@ spring:
   
   # R2DBC for reactive database access
   r2dbc:
-    url: r2dbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:orders}
+    url: ${DB_URL:r2dbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:orders}}
     username: ${DB_USER:postgres}
     password: ${DB_PASSWORD:CHANGE_ME_IN_PRODUCTION}
     pool:

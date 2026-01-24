@@ -1,11 +1,13 @@
 import { NavLink } from 'react-router-dom'
-import { Home, ShoppingCart, BarChart3 } from 'lucide-react'
+import { Home, ShoppingCart, CreditCard, Truck, BarChart3 } from 'lucide-react'
 import { cn } from '../lib/utils'
 
 export default function Navigation() {
   const navItems = [
     { path: '/', label: 'Dashboard', icon: Home },
     { path: '/orders', label: 'Orders', icon: ShoppingCart },
+    { path: '/payments', label: 'Payments', icon: CreditCard },
+    { path: '/shipments', label: 'Shipments', icon: Truck },
     { path: '/analytics', label: 'Analytics', icon: BarChart3 },
   ]
 

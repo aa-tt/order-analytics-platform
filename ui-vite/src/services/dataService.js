@@ -2,33 +2,44 @@ import apiClient, { gatewayClient } from './api';
 
 export const analyticsService = {
   // Get daily revenue metrics
-  getDailyRevenue: async (startDate, endDate) => {
+  getDailyRevenue: async () => {
+    // Default to last 30 days
+    const end = new Date().toISOString().split('T')[0];
+    const start = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    
     const response = await apiClient.get('/analytics/daily-revenue', {
-      params: { startDate, endDate },
+      params: { startDate: start, endDate: end },
     });
     return response.data;
   },
 
   // Get order status distribution
-  getOrderStatusDistribution: async (date) => {
+  getOrderStatusDistribution: async () => {
+    // Default to today
+    const queryDate = new Date().toISOString().split('T')[0];
+    
     const response = await apiClient.get('/analytics/order-status', {
-      params: { date },
+      params: { date: queryDate },
     });
     return response.data;
   },
 
   // Get top customers
-  getTopCustomers: async (limit = 10) => {
+  getTopCustomers: async () => {
     const response = await apiClient.get('/analytics/top-customers', {
-      params: { limit },
+      params: { limit: 10 },
     });
     return response.data;
   },
 
   // Get revenue by country
-  getRevenueByCountry: async (startDate, endDate) => {
+  getRevenueByCountry: async () => {
+    // Default to last 30 days
+    const end = new Date().toISOString().split('T')[0];
+    const start = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    
     const response = await apiClient.get('/analytics/revenue-by-country', {
-      params: { startDate, endDate },
+      params: { startDate: start, endDate: end },
     });
     return response.data;
   },
@@ -49,17 +60,17 @@ export const analyticsService = {
 };
 
 export const orderService = {
-  // Get orders with pagination (from BigQuery for analytics)
+  // Get orders with pagination (from order service via API Gateway)
   getOrders: async (page = 0, size = 20, filters = {}) => {
-    const response = await apiClient.get('/orders', {
+    const response = await gatewayClient.get('/api/v1/orders', {
       params: { page, size, ...filters },
     });
     return response.data;
   },
 
-  // Get single order by ID (from BigQuery)
+  // Get single order by ID (from order service via API Gateway)
   getOrderById: async (orderId) => {
-    const response = await apiClient.get(`/orders/${orderId}`);
+    const response = await gatewayClient.get(`/api/v1/orders/${orderId}`);
     return response.data;
   },
 };

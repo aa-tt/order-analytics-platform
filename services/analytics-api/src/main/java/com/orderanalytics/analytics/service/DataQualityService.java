@@ -15,7 +15,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class DataQualityService {
 
@@ -24,7 +23,32 @@ public class DataQualityService {
     @Value("${bigquery.dataset}")
     private String dataset;
 
+    public DataQualityService(@org.springframework.beans.factory.annotation.Autowired(required = false) BigQuery bigQuery) {
+        this.bigQuery = bigQuery;
+        if (bigQuery == null) {
+            log.warn("BigQuery is not configured. Data quality service will return mock data.");
+        }
+    }
+
     public Mono<AnalyticsResponse.DataQualityMetrics> getDataQualityMetrics(LocalDate date) {
+        // Return mock data if BigQuery is not configured
+        if (bigQuery == null) {
+            log.info("Returning mock data quality metrics");
+            Map<String, Long> issuesByType = new HashMap<>();
+            issuesByType.put("missing_order_id", 2L);
+            issuesByType.put("missing_customer_id", 3L);
+            issuesByType.put("invalid_amount", 1L);
+            
+            return Mono.just(AnalyticsResponse.DataQualityMetrics.builder()
+                .date(date)
+                .totalRecords(100L)
+                .validRecords(94L)
+                .invalidRecords(6L)
+                .qualityScore(94.0)
+                .issuesByType(issuesByType)
+                .build());
+        }
+        
         String query = String.format("""
             WITH quality_checks AS (
                 SELECT

@@ -90,6 +90,11 @@ public class PaymentService {
             .map(this::toResponse);
     }
     
+    public Flux<PaymentResponse> getAllPayments() {
+        return paymentRepository.findAll()
+            .map(this::toResponse);
+    }
+    
     public Flux<PaymentResponse> getPaymentsByCustomerId(String customerId) {
         return paymentRepository.findByCustomerId(customerId)
             .map(this::toResponse);

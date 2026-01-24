@@ -5,6 +5,8 @@ import com.orderanalytics.analytics.dto.AnalyticsResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -16,7 +18,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 @Service
-@RequiredArgsConstructor
 @Slf4j
 public class BigQueryService {
 
@@ -25,7 +26,39 @@ public class BigQueryService {
     @Value("${bigquery.dataset}")
     private String dataset;
 
+    public BigQueryService(@org.springframework.beans.factory.annotation.Autowired(required = false) BigQuery bigQuery) {
+        this.bigQuery = bigQuery;
+        if (bigQuery == null) {
+            log.warn("BigQuery is not configured. Using mock data for analytics.");
+        }
+    }
+
     public Flux<AnalyticsResponse.DailyRevenue> getDailyRevenue(LocalDate startDate, LocalDate endDate) {
+        // Return mock data if BigQuery is not configured
+        if (bigQuery == null) {
+            log.info("Returning mock daily revenue data");
+            return Flux.just(
+                AnalyticsResponse.DailyRevenue.builder()
+                    .date(LocalDate.now().minusDays(2))
+                    .revenue(new BigDecimal("5200.00"))
+                    .orderCount(25L)
+                    .averageOrderValue(new BigDecimal("208.00"))
+                    .build(),
+                AnalyticsResponse.DailyRevenue.builder()
+                    .date(LocalDate.now().minusDays(1))
+                    .revenue(new BigDecimal("7800.00"))
+                    .orderCount(38L)
+                    .averageOrderValue(new BigDecimal("205.26"))
+                    .build(),
+                AnalyticsResponse.DailyRevenue.builder()
+                    .date(LocalDate.now())
+                    .revenue(new BigDecimal("8500.00"))
+                    .orderCount(42L)
+                    .averageOrderValue(new BigDecimal("202.38"))
+                    .build()
+            );
+        }
+        
         String query = String.format("""
             SELECT
                 DATE(order_timestamp) as order_date,
@@ -53,6 +86,28 @@ public class BigQueryService {
     }
 
     public Flux<AnalyticsResponse.OrderStatusDistribution> getOrderStatusDistribution(LocalDate date) {
+        // Return mock data if BigQuery is not configured
+        if (bigQuery == null) {
+            log.info("Returning mock order status distribution");
+            return Flux.just(
+                AnalyticsResponse.OrderStatusDistribution.builder()
+                    .status("COMPLETED")
+                    .count(28L)
+                    .percentage(66.67)
+                    .build(),
+                AnalyticsResponse.OrderStatusDistribution.builder()
+                    .status("PROCESSING")
+                    .count(10L)
+                    .percentage(23.81)
+                    .build(),
+                AnalyticsResponse.OrderStatusDistribution.builder()
+                    .status("PENDING")
+                    .count(4L)
+                    .percentage(9.52)
+                    .build()
+            );
+        }
+        
         String query = String.format("""
             WITH status_counts AS (
                 SELECT
@@ -87,6 +142,34 @@ public class BigQueryService {
     }
 
     public Flux<AnalyticsResponse.TopCustomer> getTopCustomers(int limit) {
+        // Return mock data if BigQuery is not configured
+        if (bigQuery == null) {
+            log.info("Returning mock top customers");
+            return Flux.just(
+                AnalyticsResponse.TopCustomer.builder()
+                    .customerId("CUST-001")
+                    .customerName("John Smith")
+                    .totalRevenue(new BigDecimal("15500.00"))
+                    .orderCount(12L)
+                    .averageOrderValue(new BigDecimal("1291.67"))
+                    .build(),
+                AnalyticsResponse.TopCustomer.builder()
+                    .customerId("CUST-002")
+                    .customerName("Jane Doe")
+                    .totalRevenue(new BigDecimal("12800.00"))
+                    .orderCount(10L)
+                    .averageOrderValue(new BigDecimal("1280.00"))
+                    .build(),
+                AnalyticsResponse.TopCustomer.builder()
+                    .customerId("CUST-003")
+                    .customerName("Bob Johnson")
+                    .totalRevenue(new BigDecimal("9500.00"))
+                    .orderCount(8L)
+                    .averageOrderValue(new BigDecimal("1187.50"))
+                    .build()
+            );
+        }
+        
         String query = String.format("""
             SELECT
                 customer_id,
@@ -116,6 +199,37 @@ public class BigQueryService {
     }
 
     public Flux<AnalyticsResponse.RevenueByCountry> getRevenueByCountry(LocalDate startDate, LocalDate endDate) {
+        // Return mock data if BigQuery is not configured
+        if (bigQuery == null) {
+            log.info("Returning mock revenue by country");
+            return Flux.just(
+                AnalyticsResponse.RevenueByCountry.builder()
+                    .country("United States")
+                    .revenue(new BigDecimal("25000.00"))
+                    .orderCount(120L)
+                    .percentage(45.45)
+                    .build(),
+                AnalyticsResponse.RevenueByCountry.builder()
+                    .country("United Kingdom")
+                    .revenue(new BigDecimal("15000.00"))
+                    .orderCount(75L)
+                    .percentage(27.27)
+                    .build(),
+                AnalyticsResponse.RevenueByCountry.builder()
+                    .country("Canada")
+                    .revenue(new BigDecimal("10000.00"))
+                    .orderCount(50L)
+                    .percentage(18.18)
+                    .build(),
+                AnalyticsResponse.RevenueByCountry.builder()
+                    .country("Australia")
+                    .revenue(new BigDecimal("5000.00"))
+                    .orderCount(25L)
+                    .percentage(9.09)
+                    .build()
+            );
+        }
+        
         String query = String.format("""
             WITH country_revenue AS (
                 SELECT
@@ -155,6 +269,20 @@ public class BigQueryService {
     }
 
     public Mono<AnalyticsResponse.RealTimeMetrics> getRealTimeMetrics() {
+        // Return mock data if BigQuery is not configured
+        if (bigQuery == null) {
+            log.info("Returning mock real-time metrics");
+            return Mono.just(AnalyticsResponse.RealTimeMetrics.builder()
+                .ordersToday(42L)
+                .revenueToday(new BigDecimal("8500.00"))
+                .ordersThisHour(5L)
+                .revenueThisHour(new BigDecimal("950.00"))
+                .pendingOrders(8L)
+                .processingOrders(15L)
+                .averageProcessingTime(120.5)
+                .build());
+        }
+        
         String query = String.format("""
             WITH today_metrics AS (
                 SELECT
@@ -214,6 +342,22 @@ public class BigQueryService {
     }
 
     public Mono<AnalyticsResponse.CohortAnalysis> getCohortAnalysis(String cohortMonth) {
+        // Return mock data if BigQuery is not configured
+        if (bigQuery == null) {
+            log.info("Returning mock cohort analysis");
+            return Mono.just(AnalyticsResponse.CohortAnalysis.builder()
+                .cohortMonth(cohortMonth != null ? cohortMonth : LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM")))
+                .cohortSize(100L)
+                .retentionRates(Map.of(
+                    0, 100.0,
+                    1, 65.0,
+                    2, 45.0,
+                    3, 30.0
+                ))
+                .lifetimeValue(new BigDecimal("24000.00"))
+                .build());
+        }
+        
         String query = String.format("""
             WITH cohort_base AS (
                 SELECT

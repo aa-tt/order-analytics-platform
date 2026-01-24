@@ -126,3 +126,6 @@ temp/
 # Build outputs
 out/
 .output/
+
+# Scala
+.metals/

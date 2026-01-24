@@ -42,8 +42,8 @@ spec:
       serviceAccountName: gke-workload-sa
       containers:
       - name: api-gateway
-        image: api-gateway:latest
-        imagePullPolicy: IfNotPresent
+        image: gcr.io/order-analytics-platform/api-gateway:latest
+        imagePullPolicy: Always
         ports:
         - name: http
           containerPort: 8080
@@ -73,6 +73,14 @@ spec:
           value: "shipping-service"
         - name: SHIPPING_SERVICE_PORT
           value: "8084"
+        - name: ANALYTICS_API_HOST
+          value: "analytics-api"
+        - name: ANALYTICS_API_PORT
+          value: "8086"
+        - name: ORDER_UI_HOST
+          value: "order-ui"
+        - name: ORDER_UI_PORT
+          value: "8080"
         - name: ENVIRONMENT
           value: "dev"
         - name: JAVA_OPTS
@@ -88,18 +96,18 @@ spec:
           httpGet:
             path: /actuator/health/liveness
             port: http
-          initialDelaySeconds: 60
+          initialDelaySeconds: 90
           periodSeconds: 10
-          timeoutSeconds: 3
-          failureThreshold: 3
+          timeoutSeconds: 5
+          failureThreshold: 5
         readinessProbe:
           httpGet:
             path: /actuator/health/readiness
             port: http
-          initialDelaySeconds: 30
-          periodSeconds: 5
-          timeoutSeconds: 3
-          failureThreshold: 2
+          initialDelaySeconds: 60
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 5
 
 ---
 apiVersion: v1

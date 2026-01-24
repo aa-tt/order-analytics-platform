@@ -12,6 +12,30 @@ spring:
   # Gateway configuration
   cloud:
     gateway:
+      # CORS configuration
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "https://order-ui-dev-870085762210.asia-south1.run.app"
+              - "http://localhost:5173"
+              - "http://localhost:3000"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+              - PATCH
+              - HEAD
+            allowedHeaders:
+              - "*"
+            exposedHeaders:
+              - X-Correlation-Id
+              - X-Customer-Id
+            allowCredentials: true
+            maxAge: 3600
+      
       # Global filters
       default-filters:
       - name: Retry
@@ -29,7 +53,7 @@ spring:
       routes:
       # Order Service routes
       - id: order-service
-        uri: http://${ORDER_SERVICE_HOST:order-service}:${ORDER_SERVICE_PORT:8081}
+        uri: ${ORDER_SERVICE_URL:https://order-service-dev-870085762210.asia-south1.run.app}
         predicates:
         - Path=/api/v1/orders/**
         filters:
@@ -49,10 +73,11 @@ spring:
       
       # Payment Service routes
       - id: payment-service
-        uri: http://${PAYMENT_SERVICE_HOST:payment-service}:${PAYMENT_SERVICE_PORT:8082}
+        uri: ${PAYMENT_SERVICE_URL:https://payment-service-dev-870085762210.asia-south1.run.app}
         predicates:
-        - Path=/api/v1/payments/**
+        - Path=/payments,/payments/**
         filters:
+        - RewritePath=/payments(?<segment>/.*)?$, /api/payments$\{segment}
         - name: CircuitBreaker
           args:
             name: paymentServiceCircuitBreaker
@@ -65,10 +90,11 @@ spring:
       
       # Inventory Service routes
       - id: inventory-service
-        uri: http://${INVENTORY_SERVICE_HOST:inventory-service}:${INVENTORY_SERVICE_PORT:8083}
+        uri: ${INVENTORY_SERVICE_URL:https://inventory-service-dev-870085762210.asia-south1.run.app}
         predicates:
-        - Path=/api/v1/inventory/**
+        - Path=/inventory,/inventory/**
         filters:
+        - RewritePath=/inventory(?<segment>/.*)?$, /api/inventory$\{segment}
         - name: CircuitBreaker
           args:
             name: inventoryServiceCircuitBreaker
@@ -81,10 +107,11 @@ spring:
       
       # Shipping Service routes
       - id: shipping-service
-        uri: http://${SHIPPING_SERVICE_HOST:shipping-service}:${SHIPPING_SERVICE_PORT:8084}
+        uri: ${SHIPPING_SERVICE_URL:https://shipping-service-dev-870085762210.asia-south1.run.app}
         predicates:
-        - Path=/api/v1/shipping/**
+        - Path=/shipments,/shipments/**
         filters:
+        - RewritePath=/shipments(?<segment>/.*)?$, /api/shipments$\{segment}
         - name: CircuitBreaker
           args:
             name: shippingServiceCircuitBreaker
@@ -97,31 +124,37 @@ spring:
       
       # Analytics API routes
       - id: analytics-api
-        uri: http://${ANALYTICS_API_HOST:analytics-api}:${ANALYTICS_API_PORT:8086}
+        uri: ${ANALYTICS_API_URL:https://analytics-api-dev-870085762210.asia-south1.run.app}
         predicates:
-        - Path=/api/v1/analytics/**,/api/v1/data-quality/**
+        - Path=/api/analytics/**,/api/v1/analytics/**,/api/data-quality/**
+      
+      # Direct analytics routes (for UI)
+      - id: analytics-direct
+        uri: ${ANALYTICS_API_URL:https://analytics-api-dev-870085762210.asia-south1.run.app}
+        predicates:
+        - Path=/analytics/**
         filters:
-        - name: CircuitBreaker
-          args:
-            name: analyticsApiCircuitBreaker
-            fallbackUri: forward:/fallback/default
-        - name: RequestRateLimiter
-          args:
-            redis-rate-limiter.replenishRate: 100
-            redis-rate-limiter.burstCapacity: 200
-            key-resolver: "#{@userKeyResolver}"
-        - name: Retry
-          args:
-            retries: 2
-            statuses: BAD_GATEWAY
+        - RewritePath=/analytics/(?<segment>.*), /api/v1/analytics/$\{segment}
       
       # Health check routes (no rate limiting)
       - id: health-check
-        uri: http://${ORDER_SERVICE_HOST:order-service}:${ORDER_SERVICE_PORT:8081}
+        uri: ${ORDER_SERVICE_URL:https://order-service-dev-870085762210.asia-south1.run.app}
         predicates:
         - Path=/actuator/health/**
         filters:
         - RewritePath=/actuator/health/(?<segment>.*), /actuator/health/$\{segment}
+      
+      # UI static assets
+      - id: order-ui-assets
+        uri: ${ORDER_UI_URL:https://order-ui-dev-870085762210.asia-south1.run.app}
+        predicates:
+        - Path=/assets/**,/*.js,/*.css,/*.html,/*.ico,/*.png,/*.jpg,/*.svg
+      
+      # UI root
+      - id: order-ui-root
+        uri: ${ORDER_UI_URL:https://order-ui-dev-870085762210.asia-south1.run.app}
+        predicates:
+        - Path=/
 
 # Server configuration
 server:

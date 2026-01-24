@@ -6,7 +6,7 @@ A comprehensive **Data Warehouse + Real-Time Analytics Platform** combining tran
 
 ```
 ┌───────────────────────────────────────────────────────────────────┐
-│                    OPERATIONAL LAYER (Kubernetes)                 │
+│            OPERATIONAL LAYER (GKE/Cloud Run)                      │
 │  ┌──────────┐  ┌──────────┐  ┌──────────┐  ┌─────────────┐        │
 │  │ Order API│  │ Payment  │  │Inventory │  │  Shipping   │        │
 │  │ (WebFlux)│  │ Service  │  │ Service  │  │   Service   │        │
@@ -86,7 +86,8 @@ order-analytics-platform/
 ├── terraform/              # Infrastructure as Code
 │   ├── modules/           # Reusable Terraform modules
 │   │   ├── bigquery/      # BigQuery datasets, tables, views
-│   │   ├── gke-cluster/   # GKE cluster with node pools
+│   │   ├── gke-cluster/   # GKE cluster (optional - can use Cloud Run)
+│   │   ├── cloud-run/     # Cloud Run services (recommended)
 │   │   ├── vpc/           # VPC, subnets, firewall rules
 │   │   ├── pubsub/        # Pub/Sub topics and subscriptions
 │   │   ├── composer/      # Cloud Composer (Airflow)
@@ -97,9 +98,10 @@ order-analytics-platform/
 │       ├── dev/
 │       ├── staging/
 │       └── prod/
-├── kubernetes/            # Kubernetes manifests
-│   ├── base/             # Base configurations
-│   └── overlays/         # Environment-specific overlays
+├── scripts/             # Deployment and utility scripts
+│   ├── deploy-cloud-run.sh    # Deploy services to Cloud Run
+│   ├── setup-database.sh       # Initialize databases
+│   └── quick-start.sh          # Quick setup script
 ├── dbt/                  # Data transformations
 │   ├── models/
 │   │   ├── staging/      # Cleaned source tables
@@ -114,9 +116,13 @@ order-analytics-platform/
 │   └── config/          # Airflow configuration
 ├── services/            # Microservices
 │   ├── order-service/   # Spring Boot WebFlux
-│   ├── api-gateway/     # Spring Cloud Gateway
-│   └── bigquery-sink/   # Kafka → BigQuery connector
-├── ui/                  # React Dashboard
+│   ├── payment-service/ # Payment processing
+│   ├── inventory-service/ # Inventory management
+│   ├── shipping-service/ # Shipping logic
+│   ├── saga-coordinator/ # Saga orchestration
+│   ├── analytics-api/   # Analytics API
+│   └── api-gateway/     # Spring Cloud Gateway
+├── ui-vite/             # React Dashboard
 │   ├── public/
 │   └── src/
 │       ├── components/  # Reusable UI components
@@ -124,7 +130,7 @@ order-analytics-platform/
 │       ├── services/    # API clients
 │       └── utils/       # Helper functions
 ├── docs/                # Documentation
-└── scripts/             # Utility scripts
+└── dataflow/            # Dataflow pipelines
 ```
 
 ## 🚀 Quick Start
@@ -178,7 +184,7 @@ terraform apply -var-file=environments/$ENV/terraform.tfvars
 ```
 
 This creates:
-- GKE cluster with 3 node pools (services, kafka, monitoring)
+- Cloud Run services for all microservices (or GKE cluster if preferred)
 - BigQuery datasets (raw, staging, prod)
 - GCS buckets (data lake with bronze/silver/gold layers)
 - Cloud Composer environment (Airflow)
@@ -187,16 +193,28 @@ This creates:
 - VPC network with private subnets
 - Service accounts with IAM roles
 
-### 3. Deploy Kubernetes Applications
+### 3. Deploy Microservices to Cloud Run
 
 ```bash
-cd kubernetes
+# Deploy all services
+bash scripts/deploy-cloud-run.sh dev
 
+# Or deploy individual services
+gcloud run deploy order-service-dev \
+  --image=gcr.io/$PROJECT_ID/order-service:latest \
+  --region=$REGION \
+  --allow-unauthenticated \
+  --port=8081
+```
+
+**Alternative: Deploy to GKE (if using Kubernetes)**
+
+```bash
 # Get GKE credentials
 gcloud container clusters get-credentials order-platform-$ENV --region=$REGION
 
-# Deploy base + environment-specific resources
-kubectl apply -k overlays/$ENV
+# Apply Kubernetes manifests (if using GKE)
+kubectl apply -f kubernetes/base/
 
 # Verify deployment
 kubectl get pods -n order-system
@@ -333,12 +351,12 @@ React UI → API Gateway → BigQuery REST API → BigQuery (prod tables)
 - ✅ Kafka Streams for aggregations
 - ✅ Sub-second latency for critical events
 
-### 6. Microservices (Kubernetes)
+### 6. Microservices (Cloud Run/GKE)
 - ✅ Spring Boot WebFlux (reactive)
 - ✅ Circuit Breaker pattern (Resilience4j)
 - ✅ Saga pattern for distributed transactions
-- ✅ Horizontal Pod Autoscaling
-- ✅ Service Mesh (Istio) for mTLS
+- ✅ Auto-scaling (Cloud Run scales to zero)
+- ✅ Serverless or Kubernetes deployment options
 
 ### 7. React Dashboard
 - ✅ Real-time metrics visualization

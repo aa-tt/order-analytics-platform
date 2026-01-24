@@ -90,6 +90,8 @@ spec:
           value: "your-gcp-project-id"
         - name: BIGQUERY_DATASET
           value: "order_analytics"
+        - name: BIGQUERY_MOCK_ENABLED
+          value: "true"
         - name: GOOGLE_APPLICATION_CREDENTIALS
           value: "/var/secrets/google/key.json"
         - name: ENVIRONMENT

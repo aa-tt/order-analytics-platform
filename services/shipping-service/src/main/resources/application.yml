@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: shipping-service
+  
+  r2dbc:
+    url: r2dbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:orders}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
+    pool:
+      initial-size: 10
+      max-size: 20
+      max-idle-time: 30m
+  
+  cloud:
+    gcp:
+      project-id: ${GCP_PROJECT_ID:order-analytics-platform}
+      pubsub:
+        enabled: true
+
+server:
+  port: 8084
+
+gcp:
+  pubsub:
+    topic:
+      shipping-events: shipping-events
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+
+logging:
+  level:
+    com.orderanalytics.shipping: DEBUG
+    org.springframework.r2dbc: DEBUG

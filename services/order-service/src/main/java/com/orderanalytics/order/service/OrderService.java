@@ -105,6 +105,18 @@ public class OrderService {
     }
     
     /**
+     * Get all orders
+     */
+    public Flux<OrderResponse> getAllOrders() {
+        log.debug("Fetching all orders");
+        
+        return orderRepository.findAll()
+            .map(this::toOrderResponse)
+            .transformDeferred(CircuitBreakerOperator.of(circuitBreaker))
+            .doOnComplete(() -> log.debug("Retrieved all orders"));
+    }
+    
+    /**
      * Update order status - called by saga coordinator
      */
     @Transactional

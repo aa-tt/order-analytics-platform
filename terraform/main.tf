@@ -10,18 +10,10 @@ terraform {
       source  = "hashicorp/google-beta"
       version = "~> 5.0"
     }
-    kubernetes = {
-      source  = "hashicorp/kubernetes"
-      version = "~> 2.24"
-    }
-    helm = {
-      source  = "hashicorp/helm"
-      version = "~> 2.12"
-    }
   }
   
   backend "gcs" {
-    bucket = "order-analytics-platform-tfstate-ananindy-20260122"
+    bucket = "order-analytics-platform-tfstate-20260123"
     prefix = "terraform/state"
   }
 }
@@ -34,22 +26,6 @@ provider "google" {
 provider "google-beta" {
   project = var.project_id
   region  = var.region
-}
-
-data "google_client_config" "default" {}
-
-provider "kubernetes" {
-  host                   = "https://${module.gke_cluster.endpoint}"
-  token                  = data.google_client_config.default.access_token
-  cluster_ca_certificate = base64decode(module.gke_cluster.ca_certificate)
-}
-
-provider "helm" {
-  kubernetes {
-    host                   = "https://${module.gke_cluster.endpoint}"
-    token                  = data.google_client_config.default.access_token
-    cluster_ca_certificate = base64decode(module.gke_cluster.ca_certificate)
-  }
 }
 
 # Locals
@@ -77,21 +53,6 @@ module "vpc" {
   vpc_name            = "order-analytics-vpc-${var.environment}"
   subnet_cidr         = var.vpc_subnet_cidr
   secondary_ip_ranges = var.vpc_secondary_ip_ranges
-}
-
-# GKE Cluster
-module "gke_cluster" {
-  source = "./modules/gke-cluster"
-  
-  project_id  = var.project_id
-  environment = var.environment
-  region      = var.region
-  
-  cluster_name = "order-platform-${var.environment}"
-  network      = module.vpc.network_name
-  subnetwork   = module.vpc.subnet_name
-  
-  node_pools = var.gke_node_pools
 }
 
 # Cloud SQL (PostgreSQL)
@@ -187,15 +148,6 @@ module "cloud_run" {
 }
 
 # Outputs
-output "gke_cluster_name" {
-  value = module.gke_cluster.cluster_name
-}
-
-output "gke_cluster_endpoint" {
-  value     = module.gke_cluster.cluster_endpoint
-  sensitive = true
-}
-
 output "cloudsql_connection_name" {
   value = module.cloud_sql.connection_name
 }
@@ -215,4 +167,14 @@ output "composer_airflow_uri" {
 output "cloud_run_ui_url" {
   value       = module.cloud_run.service_url
   description = "URL of the Cloud Run UI service"
+}
+
+output "cloud_run_service_urls" {
+  value       = { for name, url in google_cloud_run_v2_service.services : name => url.uri }
+  description = "URLs of all Cloud Run microservices"
+}
+
+output "api_gateway_url" {
+  value       = google_cloud_run_v2_service.services["api-gateway"].uri
+  description = "API Gateway Cloud Run URL"
 }

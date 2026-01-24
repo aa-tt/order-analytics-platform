@@ -40,10 +40,16 @@ public class OrderController {
         return orderService.getCustomerOrders(customerId);
     }
     
-    @GetMapping(produces = MediaType.APPLICATION_NDJSON_VALUE)
+    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    public Flux<OrderResponse> getAllOrders() {
+        log.info("Received get all orders request");
+        return orderService.getAllOrders();
+    }
+    
+    @GetMapping(value = "/stream", produces = MediaType.APPLICATION_NDJSON_VALUE)
     public Flux<OrderResponse> streamOrders() {
         log.info("Streaming all orders");
-        return orderService.getCustomerOrders("*")
+        return orderService.getAllOrders()
             .delayElements(java.time.Duration.ofMillis(100)); // Backpressure demonstration
     }
     
