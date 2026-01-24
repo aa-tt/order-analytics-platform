@@ -96,7 +96,7 @@ public class SagaCoordinatorService {
         
         webClientBuilder.build()
             .post()
-            .uri(inventoryServiceUrl + "/api/v1/inventory/reserve")
+            .uri(inventoryServiceUrl + "/api/inventory/reserve")
             .bodyValue(Map.of(
                 "orderId", orderId,
                 "productId", productId,
@@ -106,7 +106,29 @@ public class SagaCoordinatorService {
             .bodyToMono(Map.class)
             .timeout(Duration.ofSeconds(10))
             .subscribe(
-                response -> log.info("Inventory reserved: {}", response),
+                response -> {
+                    log.info("Inventory reserved: {}", response);
+                    // Extract reservation ID and update order
+                    Object reservationIdObj = response.get("reservationId");
+                    if (reservationIdObj != null) {
+                        String reservationId = String.valueOf(reservationIdObj);
+                        SagaState state = sagaStates.get(correlationId);
+                        if (state != null) {
+                            state.setReservationId(reservationId);
+                        }
+                        // Update order with reservation ID
+                        webClientBuilder.build()
+                            .put()
+                            .uri(orderServiceUrl + "/api/v1/orders/saga/reservation?correlationId={id}&reservationId={resId}",
+                                correlationId, reservationId)
+                            .retrieve()
+                            .bodyToMono(Void.class)
+                            .subscribe(
+                                v -> log.info("Order updated with reservationId: {}", reservationId),
+                                error -> log.error("Failed to update order with reservationId", error)
+                            );
+                    }
+                },
                 error -> {
                     log.error("Inventory reservation failed", error);
                     compensateOrder(correlationId, "Inventory reservation failed");
@@ -131,28 +153,48 @@ public class SagaCoordinatorService {
             state.setReservationId(reservationId);
         }
         
-        // Update order with reservation ID
-        webClientBuilder.build()
-            .put()
-            .uri(orderServiceUrl + "/api/v1/orders/saga/reservation?correlationId={id}&reservationId={resId}",
-                correlationId, reservationId)
-            .retrieve()
-            .bodyToMono(Void.class)
-            .subscribe();
-        
         // Process payment
         webClientBuilder.build()
             .post()
-            .uri(paymentServiceUrl + "/api/v1/payments")
+            .uri(paymentServiceUrl + "/api/payments")
             .bodyValue(Map.of(
                 "orderId", orderId,
-                "amount", totalAmount
+                "customerId", event.getOrDefault("customerId", "UNKNOWN"),
+                "amount", totalAmount,
+                "currency", "USD",
+                "paymentMethod", "CREDIT_CARD"
             ))
             .retrieve()
             .bodyToMono(Map.class)
             .timeout(Duration.ofSeconds(10))
             .subscribe(
-                response -> log.info("Payment processed: {}", response),
+                response -> {
+                    log.info("Payment processed: {}", response);
+                    // Extract payment ID and update order
+                    Object paymentIdObj = response.get("id");
+                    if (paymentIdObj != null) {
+                        String paymentId = String.valueOf(paymentIdObj);
+                        SagaState sagaState = sagaStates.get(correlationId);
+                        if (sagaState != null) {
+                            sagaState.setPaymentId(paymentId);
+                        }
+                        // Update order with payment ID
+                        webClientBuilder.build()
+                            .put()
+                            .uri(orderServiceUrl + "/api/v1/orders/saga/payment?correlationId={id}&paymentId={payId}",
+                                correlationId, paymentId)
+                            .retrieve()
+                            .bodyToMono(Void.class)
+                            .subscribe(
+                                v -> {
+                                    log.info("Order updated with paymentId: {}", paymentId);
+                                    // Now create shipment (Step 3)
+                                    createShipment(correlationId, orderId, event, paymentId);
+                                },
+                                error -> log.error("Failed to update order with paymentId", error)
+                            );
+                    }
+                },
                 error -> {
                     log.error("Payment failed", error);
                     compensateInventory(correlationId, reservationId);
@@ -163,51 +205,55 @@ public class SagaCoordinatorService {
     /**
      * Step 3: Payment Completed → Create Shipment
      */
-    private void handlePaymentCompleted(Map<String, Object> event) {
-        String correlationId = (String) event.get("correlationId");
-        String orderId = (String) event.get("orderId");
-        String paymentId = (String) event.get("paymentId");
-        
+    private void createShipment(String correlationId, String orderId, Map<String, Object> event, String paymentId) {
         log.info("Step 3: Creating shipment for order: {}", orderId);
         
         SagaState state = sagaStates.get(correlationId);
         if (state != null) {
             state.setStep("CREATE_SHIPMENT");
-            state.setPaymentId(paymentId);
         }
-        
-        // Update order with payment ID
-        webClientBuilder.build()
-            .put()
-            .uri(orderServiceUrl + "/api/v1/orders/saga/payment?correlationId={id}&paymentId={payId}",
-                correlationId, paymentId)
-            .retrieve()
-            .bodyToMono(Void.class)
-            .subscribe();
-        
-        // Confirm inventory reservation
-        webClientBuilder.build()
-            .put()
-            .uri(inventoryServiceUrl + "/api/v1/inventory/confirm")
-            .bodyValue(Map.of("orderId", orderId))
-            .retrieve()
-            .bodyToMono(Void.class)
-            .subscribe();
         
         // Create shipment
         webClientBuilder.build()
             .post()
-            .uri(shippingServiceUrl + "/api/v1/shipments")
+            .uri(shippingServiceUrl + "/api/shipments")
             .bodyValue(Map.of(
                 "orderId", orderId,
-                "correlationId", correlationId,
-                "carrier", "FedEx"
+                "customerId", event.getOrDefault("customerId", "UNKNOWN"),
+                "shippingAddress", event.getOrDefault("shippingAddress", "Default Address"),
+                "carrier", "FedEx",
+                "shippingMethod", "STANDARD"
             ))
             .retrieve()
             .bodyToMono(Map.class)
             .timeout(Duration.ofSeconds(10))
             .subscribe(
-                response -> log.info("Shipment created: {}", response),
+                response -> {
+                    log.info("Shipment created: {}", response);
+                    // Extract shipment ID and update order
+                    Object shipmentIdObj = response.get("id");
+                    if (shipmentIdObj != null) {
+                        String shipmentId = String.valueOf(shipmentIdObj);
+                        SagaState sagaState = sagaStates.get(correlationId);
+                        if (sagaState != null) {
+                            sagaState.setShipmentId(shipmentId);
+                        }
+                        // Update order with shipment ID and mark as CONFIRMED
+                        webClientBuilder.build()
+                            .put()
+                            .uri(orderServiceUrl + "/api/v1/orders/saga/shipment?correlationId={id}&shipmentId={shipId}",
+                                correlationId, shipmentId)
+                            .retrieve()
+                            .bodyToMono(Void.class)
+                            .subscribe(
+                                v -> {
+                                    log.info("✅ Saga completed successfully for order: {}", orderId);
+                                    sagaStates.remove(correlationId);
+                                },
+                                error -> log.error("Failed to update order with shipmentId", error)
+                            );
+                    }
+                },
                 error -> {
                     log.error("Shipment creation failed", error);
                     compensatePayment(correlationId, paymentId);
@@ -215,28 +261,14 @@ public class SagaCoordinatorService {
             );
     }
     
-    /**
-     * Step 4: Shipment Created → Confirm Order (Saga Success)
-     */
+    private void handlePaymentCompleted(Map<String, Object> event) {
+        // This event handler is kept for compatibility but logic moved to createShipment
+        log.info("Payment completed event received (handled inline in payment processing)");
+    }
+    
     private void handleShipmentCreated(Map<String, Object> event) {
-        String correlationId = (String) event.get("correlationId");
-        String orderId = (String) event.get("orderId");
-        String shipmentId = (String) event.get("shipmentId");
-        
-        log.info("Step 4: Confirming order: {} (Saga Success)", orderId);
-        
-        // Update order with shipment ID
-        webClientBuilder.build()
-            .put()
-            .uri(orderServiceUrl + "/api/v1/orders/saga/shipment?correlationId={id}&shipmentId={shipId}",
-                correlationId, shipmentId)
-            .retrieve()
-            .bodyToMono(Void.class)
-            .subscribe();
-        
-        // Mark saga as complete
-        sagaStates.remove(correlationId);
-        log.info("✅ Saga completed successfully for order: {}", orderId);
+        // This event handler is kept for compatibility but logic moved to createShipment
+        log.info("Shipment created event received (handled inline in shipment creation)");
     }
     
     // Compensation Handlers

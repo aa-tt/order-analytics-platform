@@ -18,4 +18,5 @@ public class InventoryResponse {
     private String productId;
     private Integer quantity;
     private ReservationStatus status;
+    private Long reservationId;
 }

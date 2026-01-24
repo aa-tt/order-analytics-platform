@@ -114,6 +114,7 @@ public class InventoryService {
                 .productId(reservation.getProductId())
                 .quantity(reservation.getQuantity())
                 .status(reservation.getStatus())
+                .reservationId(reservation.getId())
                 .build());
     }
 }
