@@ -7,6 +7,6 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class SagaCoordinatorApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(SagaCoordinatorApplication.java, args);
+        SpringApplication.run(SagaCoordinatorApplication.class, args);
     }
 }

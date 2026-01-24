@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: saga-coordinator
+  
+  cloud:
+    gcp:
+      project-id: ${GCP_PROJECT_ID:order-analytics-platform}
+      pubsub:
+        enabled: true
+        subscriber:
+          parallel-pull-count: 1
+          max-ack-extension-period: 30000
+
+server:
+  port: ${SERVER_PORT:8087}
+
+services:
+  order-service:
+    url: ${ORDER_SERVICE_URL:https://order-service-dev-870085762210.asia-south1.run.app}
+  payment-service:
+    url: ${PAYMENT_SERVICE_URL:https://payment-service-dev-870085762210.asia-south1.run.app}
+  inventory-service:
+    url: ${INVENTORY_SERVICE_URL:https://inventory-service-dev-870085762210.asia-south1.run.app}
+  shipping-service:
+    url: ${SHIPPING_SERVICE_URL:https://shipping-service-dev-870085762210.asia-south1.run.app}
+
+logging:
+  level:
+    com.orderanalytics.saga: DEBUG
+    com.google.cloud.spring.pubsub: INFO
